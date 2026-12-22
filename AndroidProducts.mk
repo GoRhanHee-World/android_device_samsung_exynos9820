@@ -13,7 +13,8 @@ PRODUCT_MAKEFILES := \
     $(LOCAL_DIR)/twrp_d1.mk \
     $(LOCAL_DIR)/twrp_d1xks.mk \
     $(LOCAL_DIR)/twrp_d2s.mk \
-    $(LOCAL_DIR)/twrp_d2x.mk
+    $(LOCAL_DIR)/twrp_d2x.mk \
+    $(LOCAL_DIR)/twrp_d2xks.mk
 
 COMMON_LUNCH_CHOICES := \
     twrp_beyond0lte-eng \
@@ -23,4 +24,5 @@ COMMON_LUNCH_CHOICES := \
     twrp_d1-eng \
     twrp_d1xks-eng \
     twrp_d2s-eng \
-    twrp_d2x-eng
+    twrp_d2x-eng \
+    twrp_d2xks-eng

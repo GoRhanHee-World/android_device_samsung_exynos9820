@@ -11,7 +11,8 @@
 | Samsung Galaxy Note10 (INTL)            | SM-N970F              | d1                        |
 | Samsung Galaxy Note10 5G (Korean)       | SM-N971N              | d1xks                     |
 | Samsung Galaxy Note10+ (INTL)           | SM-N975F              | d2s                       |
-| Samsung Galaxy Note10+ 5G (INTL/Korean) | SM-N976B / SM-N976B   | d2x / d2xks               |
+| Samsung Galaxy Note10+ 5G (INTL)        | SM-N976B              | d2x                       |
+| Samsung Galaxy Note10+ 5G (Korean)      | SM-N976N              | d2xks                     |
 
 ## Kernel source 
 
