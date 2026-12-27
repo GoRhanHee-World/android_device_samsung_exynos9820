@@ -1,0 +1,143 @@
+name: Build PBRP
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: exynos9820-pbrp-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [beyond0lte, beyond1lte, beyond2lte, beyondx, d1, d1xks, d2s, d2x, d2xks]
+    env:
+      DEVICE_PATH: device/samsung/exynos9820
+      DEVICE_NAME: ${{ matrix.target }}
+      RECOVERY_NAME: PBRP
+      MANIFEST_BRANCH: android-12.1
+    steps:
+      - name: Cleanup
+        uses: rokibhasansagar/slimhub_actions@main
+
+      - name: Prepare the environment
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache cpio curl flex g++-multilib gcc-multilib \
+            git gnupg gperf imagemagick lib32ncurses-dev lib32z1-dev libc6-dev-i386 \
+            libelf-dev liblz4-tool libncurses-dev libsdl1.2-dev libssl-dev libxml2 \
+            libxml2-utils lzop pngcrush python3 rsync schedtool squashfs-tools \
+            tar unzip xsltproc zip zlib1g-dev
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p "$HOME/bin"
+          curl --fail --location https://storage.googleapis.com/git-repo-downloads/repo --output "$HOME/bin/repo"
+          chmod +x "$HOME/bin/repo"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Install OpenJDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '11'
+
+      - name: Initialize sources
+        run: |
+          mkdir workspace
+          cd workspace
+          repo init --depth=1 -u https://github.com/PitchBlackRecoveryProject/manifest_pb.git -b "$MANIFEST_BRANCH"
+
+      - name: Sync sources
+        working-directory: workspace
+        run: |
+          repo sync -c -j"$(nproc --all)" --force-sync --no-clone-bundle --no-tags
+
+      - name: Check out device tree
+        uses: actions/checkout@v4
+        with:
+          path: workspace/${{ env.DEVICE_PATH }}
+
+      - name: Configure device tree
+        working-directory: workspace
+        run: |
+          python3 - <<'PYCODE'
+          import os
+          from pathlib import Path
+          tree = Path(os.environ["DEVICE_PATH"])
+          target = os.environ["DEVICE_NAME"]
+          product = tree / f"twrp_{target}.mk"
+          # The product file derives its vendor and product name from its own filename.
+          content = product.read_text()
+          content = f"PB_CODE := {target}\nTARGET_VENDOR := samsung\n" + content
+          (tree / f"pb_{target}.mk").write_text(content)
+          product.unlink()
+          products = tree / "AndroidProducts.mk"
+          products.write_text(products.read_text().replace(f"twrp_{target}", f"pb_{target}"))
+          board = tree / "BoardConfig.mk"
+          board.write_text(board.read_text() + "\ninclude vendor/pb/config/BoardConfigPb.mk\n")
+          PYCODE
+
+      - name: Set swap space
+        uses: pierotofy/set-swap-space@master
+        with:
+          swap-size-gb: 12
+
+      - name: Build recovery
+        working-directory: workspace
+        run: |
+          set +u
+          export ALLOW_MISSING_DEPENDENCIES=true
+          source build/envsetup.sh
+          lunch pb_${DEVICE_NAME}-eng
+          mka pbrp -j"$(nproc --all)"
+
+      - name: Archive recovery
+        id: archive
+        working-directory: workspace
+        run: |
+          output_dir="out/target/product/$DEVICE_NAME"
+          artifact_dir="$RUNNER_TEMP/recovery-artifacts"
+          date_short="$(date -u +%Y%m%d)"
+          artifact_name="${RECOVERY_NAME}-exynos9820-${DEVICE_NAME}-${date_short}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          test -s "$output_dir/recovery.img"
+          mkdir -p "$artifact_dir"
+          cp "$output_dir/recovery.img" "$artifact_dir/$artifact_name.img"
+          tar -C "$output_dir" -cf "$artifact_dir/$artifact_name.tar" recovery.img
+          shopt -s nullglob
+          for archive in "$output_dir"/*.zip; do
+            cp "$archive" "$artifact_dir/"
+          done
+          printf 'date_short=%s\n' "$date_short" >> "$GITHUB_OUTPUT"
+          printf 'artifact_name=%s\n' "$artifact_name" >> "$GITHUB_OUTPUT"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.archive.outputs.artifact_name }}
+          path: ${{ runner.temp }}/recovery-artifacts/*
+          if-no-files-found: error
+
+      - name: Upload release
+        uses: softprops/action-gh-release@v2
+        with:
+          target_commitish: ${{ github.sha }}
+          files: ${{ runner.temp }}/recovery-artifacts/*
+          fail_on_unmatched_files: true
+          name: pbrp-${{ matrix.target }}-${{ steps.archive.outputs.date_short }}
+          tag_name: exynos9820-pbrp-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+          body: |
+            Recovery: PBRP
+            Device: ${{ matrix.target }}
+            Manifest: ${{ env.MANIFEST_BRANCH }}
